@@ -12,7 +12,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Properties
     private var globalEventMonitor: Any?
     private var localEventMonitor: Any?
-    private var screenState: ScreenState { .shared }
     private var displayManager: DisplayServicesManager { .shared }
 
     // MARK: - App Lifecycle
@@ -26,9 +25,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // Safety: Always restore screen hardware on exit
-        displayManager.cancelTimer()
-        displayManager.disableBlackout()
+        // Safety: Always cancel timers and restore hardware brightness & ColorSync gamma on exit
+        displayManager.restoreAllDisplays()
 
         if let monitor = globalEventMonitor { NSEvent.removeMonitor(monitor) }
         if let monitor = localEventMonitor  { NSEvent.removeMonitor(monitor) }
@@ -77,23 +75,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // 2. Standard Key Down Events
         if event.type == .keyDown {
-            // Function keys (if F1 / F2 are set as standard function keys)
-            if event.keyCode == 122 || event.keyCode == 145 { // F1
-                DispatchQueue.main.async { [weak self] in
-                    self?.displayManager.stepBrightnessDown()
+            let activeModifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+
+            // Function keys (if F1 / F2 are set as standard function keys, without extra modifiers)
+            if activeModifiers.isEmpty {
+                if event.keyCode == 122 || event.keyCode == 145 { // F1
+                    DispatchQueue.main.async { [weak self] in
+                        self?.displayManager.stepBrightnessDown()
+                    }
+                    return true
                 }
-                return true
-            }
-            if event.keyCode == 120 || event.keyCode == 144 { // F2
-                DispatchQueue.main.async { [weak self] in
-                    self?.displayManager.stepBrightnessUp()
+                if event.keyCode == 120 || event.keyCode == 144 { // F2
+                    DispatchQueue.main.async { [weak self] in
+                        self?.displayManager.stepBrightnessUp()
+                    }
+                    return true
                 }
-                return true
             }
 
             // Toggle Shortcut: ⌘ ⇧ B
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if flags == [.command, .shift], event.keyCode == 11 { // keyCode 11 = 'b'
+            if activeModifiers == [.command, .shift], event.keyCode == 11 { // keyCode 11 = 'b'
                 DispatchQueue.main.async { [weak self] in self?.toggleBlackScreen() }
                 return true
             }
@@ -114,34 +115,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func screensDidChange() {
-        guard screenState.isActive else { return }
-        // Re-apply zero dim to newly configured screens
-        displayManager.enableBlackout()
+        // Re-apply active BlackOut or Sub-zero Dimming to newly configured displays
+        displayManager.reapplyDisplayState()
     }
 
     // MARK: - Toggle
 
     @objc func toggleBlackScreen() {
         displayManager.toggleBlackout()
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.screenState.isActive = self.displayManager.isBlackoutActive
-        }
-    }
-
-    func enableBlackout() {
-        displayManager.enableBlackout()
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.screenState.isActive = self.displayManager.isBlackoutActive
-        }
-    }
-
-    func disableBlackout() {
-        displayManager.disableBlackout()
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.screenState.isActive = self.displayManager.isBlackoutActive
-        }
     }
 }
