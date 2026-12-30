@@ -8,25 +8,25 @@
 import SwiftUI
 import Combine
 
-// MARK: - Shared State
-class ScreenState: ObservableObject {
-    static let shared = ScreenState()
-    @Published var isActive: Bool = false
-}
-
 // MARK: - App Entry Point
 @main
 struct BlacSCRApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    @StateObject private var screenState = ScreenState.shared
     @StateObject private var displayManager = DisplayServicesManager.shared
+
+    private var menuBarIconName: String {
+        if displayManager.isBlackoutActive {
+            return displayManager.isWakeTimerActive ? "sunrise.fill" : "eye.slash.fill"
+        }
+        return displayManager.isBlackoutTimerActive ? "timer" : "eye.fill"
+    }
 
     var body: some Scene {
         MenuBarExtra {
             LunarDisplayWidgetView()
         } label: {
-            // Icon mata: tertutup/dicoret saat BlackOut aktif, timer saat countdown aktif, terbuka saat normal
-            Image(systemName: screenState.isActive ? "eye.slash.fill" : (displayManager.isTimerEnabled ? "timer" : "eye.fill"))
+            // Icon status: sunrise saat wake timer aktif, eye.slash saat BlackOut, timer saat blackout timer aktif, eye saat normal
+            Image(systemName: menuBarIconName)
                 .symbolRenderingMode(.hierarchical)
         }
         .menuBarExtraStyle(.window)
@@ -36,6 +36,53 @@ struct BlacSCRApp: App {
 // MARK: - Lunar Display Widget View
 struct LunarDisplayWidgetView: View {
     @ObservedObject var displayManager = DisplayServicesManager.shared
+    @State private var selectedTimerMode: DisplayServicesManager.TimerMode = DisplayServicesManager.shared.isBlackoutActive ? .wake : .blackout
+
+    private var isWakeMode: Bool {
+        selectedTimerMode == .wake
+    }
+
+    private var activeAccentColor: Color {
+        isWakeMode
+            ? Color(red: 0.35, green: 0.85, blue: 0.72) // Soft Mint/Teal for Wake
+            : Color(red: 0.99, green: 0.79, blue: 0.58) // Warm Peach/Amber for BlackOut
+    }
+
+    private var selectedMinutes: Int {
+        isWakeMode ? displayManager.wakeTimerMinutes : displayManager.timerMinutes
+    }
+
+    private var isSelectedTimerActive: Bool {
+        isWakeMode ? displayManager.isWakeTimerActive : displayManager.isBlackoutTimerActive
+    }
+
+    private var timerSubtitle: String {
+        if isWakeMode {
+            if displayManager.isWakeTimerActive {
+                return "Nyala dalam \(displayManager.formattedTimerRemaining)"
+            } else if displayManager.isBlackoutActive {
+                return "Otomatis nyala setelah \(displayManager.wakeTimerMinutes) menit"
+            } else {
+                return "Matikan & nyala lagi dalam \(displayManager.wakeTimerMinutes) mnt"
+            }
+        } else {
+            if displayManager.isBlackoutTimerActive {
+                return "Mati dalam \(displayManager.formattedTimerRemaining)"
+            } else if displayManager.isBlackoutActive {
+                return "Layar sudah dalam mode BlackOut"
+            } else {
+                return "Otomatis mati setelah \(displayManager.timerMinutes) menit"
+            }
+        }
+    }
+
+    private func setSelectedMinutes(_ minutes: Int) {
+        if isWakeMode {
+            displayManager.setWakeTimerMinutes(minutes)
+        } else {
+            displayManager.setTimerMinutes(minutes)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -101,43 +148,64 @@ struct LunarDisplayWidgetView: View {
                 displayManager.userSetSubzeroDim(Float(newValue))
             }
 
-            // MARK: - Auto BlackOut Timer
+            // MARK: - Auto BlackOut & Auto Wake Timer
             VStack(spacing: 10) {
+                // Mode Switcher: Matikan vs Nyalakan
+                HStack(spacing: 4) {
+                    timerModeButton(
+                        mode: .blackout,
+                        title: "Matikan",
+                        icon: "moon.zzz.fill",
+                        tint: Color(red: 0.99, green: 0.79, blue: 0.58)
+                    )
+                    timerModeButton(
+                        mode: .wake,
+                        title: "Nyalakan",
+                        icon: "sunrise.fill",
+                        tint: Color(red: 0.35, green: 0.85, blue: 0.72)
+                    )
+                }
+                .padding(3)
+                .background(Color.black.opacity(0.25))
+                .cornerRadius(8)
+
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
-                            Image(systemName: "timer")
+                            Image(systemName: isWakeMode ? "sunrise.fill" : "timer")
                                 .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(displayManager.isTimerEnabled ? Color(red: 0.99, green: 0.79, blue: 0.58) : .white.opacity(0.85))
-                            Text("Timer BlackOut")
+                                .foregroundColor(isSelectedTimerActive ? activeAccentColor : .white.opacity(0.85))
+                            Text(isWakeMode ? "Timer Nyalakan" : "Timer BlackOut")
                                 .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                                 .foregroundColor(.white)
                         }
 
-                        Text(
-                            displayManager.isTimerEnabled
-                                ? "Aktif dalam \(displayManager.formattedTimerRemaining)"
-                                : "Otomatis aktif setelah \(displayManager.timerMinutes) menit"
-                        )
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundColor(displayManager.isTimerEnabled ? Color(red: 0.99, green: 0.79, blue: 0.58) : .gray)
+                        Text(timerSubtitle)
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundColor(isSelectedTimerActive ? activeAccentColor : .gray)
                     }
 
                     Spacer()
 
                     Toggle("", isOn: Binding(
-                        get: { displayManager.isTimerEnabled },
-                        set: { displayManager.setTimerEnabled($0) }
+                        get: { isSelectedTimerActive },
+                        set: { newValue in
+                            if isWakeMode {
+                                displayManager.setWakeTimerEnabled(newValue)
+                            } else {
+                                displayManager.setTimerEnabled(newValue)
+                            }
+                        }
                     ))
-                    .toggleStyle(SwitchToggleStyle(tint: Color(red: 0.99, green: 0.79, blue: 0.58)))
+                    .toggleStyle(SwitchToggleStyle(tint: activeAccentColor))
                     .labelsHidden()
-                    .disabled(displayManager.isBlackoutActive)
+                    .disabled(!isWakeMode && displayManager.isBlackoutActive)
                 }
 
                 HStack(spacing: 6) {
                     HStack(spacing: 4) {
                         Button(action: {
-                            displayManager.setTimerMinutes(displayManager.timerMinutes - 1)
+                            setSelectedMinutes(selectedMinutes - 1)
                         }) {
                             Image(systemName: "minus")
                                 .font(.system(size: 9.5, weight: .bold))
@@ -148,13 +216,13 @@ struct LunarDisplayWidgetView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Text("\(displayManager.timerMinutes) mnt")
+                        Text("\(selectedMinutes) mnt")
                             .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                             .foregroundColor(.white)
                             .frame(minWidth: 38)
 
                         Button(action: {
-                            displayManager.setTimerMinutes(displayManager.timerMinutes + 1)
+                            setSelectedMinutes(selectedMinutes + 1)
                         }) {
                             Image(systemName: "plus")
                                 .font(.system(size: 9.5, weight: .bold))
@@ -170,9 +238,9 @@ struct LunarDisplayWidgetView: View {
 
                     HStack(spacing: 4) {
                         ForEach([1, 5, 10, 30], id: \.self) { mins in
-                            let isSelected = displayManager.timerMinutes == mins
+                            let isSelected = selectedMinutes == mins
                             Button(action: {
-                                displayManager.setTimerMinutes(mins)
+                                setSelectedMinutes(mins)
                             }) {
                                 Text("\(mins)m")
                                     .font(.system(size: 10, weight: .semibold, design: .rounded))
@@ -180,12 +248,12 @@ struct LunarDisplayWidgetView: View {
                                     .padding(.vertical, 3)
                                     .background(
                                         isSelected
-                                            ? Color(red: 0.99, green: 0.79, blue: 0.58).opacity(0.25)
+                                            ? activeAccentColor.opacity(0.25)
                                             : Color.white.opacity(0.08)
                                     )
                                     .foregroundColor(
                                         isSelected
-                                            ? Color(red: 0.99, green: 0.79, blue: 0.58)
+                                            ? activeAccentColor
                                             : .white.opacity(0.75)
                                     )
                                     .cornerRadius(5)
@@ -198,6 +266,9 @@ struct LunarDisplayWidgetView: View {
             .padding(10)
             .background(Color.white.opacity(0.05))
             .cornerRadius(12)
+            .onChange(of: displayManager.isBlackoutActive) { isBlackout in
+                selectedTimerMode = isBlackout ? .wake : .blackout
+            }
 
             // MARK: - Footer
             HStack {
@@ -241,6 +312,38 @@ struct LunarDisplayWidgetView: View {
         .frame(width: 290)
         .background(Color(red: 0.12, green: 0.12, blue: 0.13))
         .cornerRadius(16)
+    }
+
+    @ViewBuilder
+    private func timerModeButton(
+        mode: DisplayServicesManager.TimerMode,
+        title: String,
+        icon: String,
+        tint: Color
+    ) -> some View {
+        let isSelected = selectedTimerMode == mode
+        let isRunning = displayManager.isTimerEnabled && displayManager.activeTimerMode == mode
+        Button(action: {
+            selectedTimerMode = mode
+        }) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 9.5, weight: .bold))
+                Text(title)
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                if isRunning {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 5, height: 5)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background(isSelected ? tint.opacity(0.22) : Color.clear)
+            .foregroundColor(isSelected ? tint : .white.opacity(0.65))
+            .cornerRadius(6)
+        }
+        .buttonStyle(.plain)
     }
 }
 

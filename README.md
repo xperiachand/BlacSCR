@@ -16,11 +16,12 @@ Based on my own experience working remotely into an **iMac** (via AnyDesk, RustD
 ## ✨ Key Features
 - **🌑 True BlackOut (0 Nits) for iMac & Mac Displays:** Forces the hardware display backlight down to `0.0` (`DisplayServices` & `CoreDisplay`) and zeroes out the display Gamma table (`CGSetDisplayTransferByTable`), making an iMac screen look completely powered off while remaining fully accessible via remote desktop.
 - **🌙 Sub-Zero Dimming:** Dim your screen well below macOS's standard minimum brightness threshold using smooth software Gamma attenuation.
+- **⏱️ Auto-BlackOut & Auto-Wake Timers:** Schedule your screen to automatically turn off (**Timer BlackOut**) or wake back up (**Timer Nyalakan**, `1–120` minutes with `1m / 5m / 10m / 30m` presets). Starting the Wake Timer while the screen is on immediately engages BlackOut and restores the screen once the countdown finishes.
 - **🎛️ Modern Menu Bar Widget:** Clean, Lunar-inspired custom pill sliders for **Hardware Brightness (0–100%)** and **Sub-Zero Dimming (0–100%)**. Runs silently in the Menu Bar with no Dock icon.
 - **⌨️ Seamless Keyboard & Media Key Integration:**
   - **`⌘ + ⇧ + B`** (`Cmd + Shift + B`): Global hotkey to instantly toggle **BlackOut (0 Nits)** on or off from anywhere.
   - **`F1` / `F2` (Brightness Down / Up):** Smoothly steps through Hardware Brightness → Sub-Zero Dimming → True BlackOut (0 Nits), and wakes the screen back up simply by pressing `F2`.
-- **🛡️ Failsafe Recovery:** Automatically restores hardware brightness and ColorSync gamma settings when quitting the app or when display configurations change.
+- **🛡️ Failsafe Recovery:** Automatically restores hardware brightness and ColorSync gamma settings when quitting the app (including Sub-Zero Dimming) or when display configurations change.
 
 ---
 
