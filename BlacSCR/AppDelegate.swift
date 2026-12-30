@@ -27,6 +27,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         // Safety: Always restore screen hardware on exit
+        displayManager.cancelTimer()
         displayManager.disableBlackout()
 
         if let monitor = globalEventMonitor { NSEvent.removeMonitor(monitor) }

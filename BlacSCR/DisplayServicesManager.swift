@@ -32,10 +32,26 @@ final class DisplayServicesManager: ObservableObject {
     @Published var isBlackoutActive: Bool = false
     @Published var currentBrightness: Float = 0.5
     @Published var subzeroDim: Float = 1.0 // 1.0 = 100% normal, < 1.0 = sub-zero dimmer
+    @Published var isTimerEnabled: Bool = false
+    @Published var timerMinutes: Int = 5
+    @Published var timerRemainingSeconds: Int = 0
 
+    private static let timerMinutesKey = "BlacSCR.timerMinutes"
     private var savedBrightness: [CGDirectDisplayID: Float] = [:]
+    private var blackoutTimer: Timer?
+    private var timerEndDate: Date?
+
+    var formattedTimerRemaining: String {
+        let mins = timerRemainingSeconds / 60
+        let secs = timerRemainingSeconds % 60
+        return String(format: "%02d:%02d", mins, secs)
+    }
 
     private init() {
+        let savedMinutes = UserDefaults.standard.integer(forKey: Self.timerMinutesKey)
+        if savedMinutes >= 1 && savedMinutes <= 120 {
+            self.timerMinutes = savedMinutes
+        }
         loadPrivateFrameworks()
         let initial = getBrightness(for: CGMainDisplayID())
         self.currentBrightness = initial > 0.0 ? initial : 0.5
@@ -152,6 +168,7 @@ final class DisplayServicesManager: ObservableObject {
 
     // MARK: - BlackOut Controls
     func enableBlackout() {
+        cancelTimer()
         guard !isBlackoutActive else { return }
 
         let displays = getActiveDisplayIDs()
@@ -208,6 +225,82 @@ final class DisplayServicesManager: ObservableObject {
             disableBlackout()
         } else {
             enableBlackout()
+        }
+    }
+
+    // MARK: - Auto-BlackOut Timer
+    private func runOnMain(_ work: @escaping () -> Void) {
+        if Thread.isMainThread {
+            work()
+        } else {
+            DispatchQueue.main.async(execute: work)
+        }
+    }
+
+    func setTimerEnabled(_ enabled: Bool) {
+        if enabled {
+            startTimer()
+        } else {
+            cancelTimer()
+        }
+    }
+
+    func setTimerMinutes(_ minutes: Int) {
+        let clamped = max(1, min(120, minutes))
+        UserDefaults.standard.set(clamped, forKey: Self.timerMinutesKey)
+        runOnMain {
+            self.timerMinutes = clamped
+            if self.isTimerEnabled {
+                self.startTimer()
+            }
+        }
+    }
+
+    func startTimer() {
+        runOnMain {
+            guard !self.isBlackoutActive else {
+                self.cancelTimer()
+                return
+            }
+
+            let totalSeconds = max(60, self.timerMinutes * 60)
+            let endDate = Date().addingTimeInterval(TimeInterval(totalSeconds))
+
+            self.blackoutTimer?.invalidate()
+            self.timerEndDate = endDate
+            self.timerRemainingSeconds = totalSeconds
+            self.isTimerEnabled = true
+
+            let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+                self?.handleTimerTick()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            self.blackoutTimer = timer
+        }
+    }
+
+    func cancelTimer() {
+        runOnMain {
+            self.blackoutTimer?.invalidate()
+            self.blackoutTimer = nil
+            self.timerEndDate = nil
+            self.timerRemainingSeconds = 0
+            self.isTimerEnabled = false
+        }
+    }
+
+    private func handleTimerTick() {
+        guard let endDate = timerEndDate else {
+            cancelTimer()
+            return
+        }
+
+        let remaining = Int(ceil(endDate.timeIntervalSinceNow))
+        if remaining <= 0 {
+            cancelTimer()
+            enableBlackout()
+        } else {
+            timerRemainingSeconds = remaining
         }
     }
 

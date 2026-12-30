@@ -19,13 +19,14 @@ class ScreenState: ObservableObject {
 struct BlacSCRApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var screenState = ScreenState.shared
+    @StateObject private var displayManager = DisplayServicesManager.shared
 
     var body: some Scene {
         MenuBarExtra {
             LunarDisplayWidgetView()
         } label: {
-            // Icon mata: tertutup/dicoret saat BlackOut aktif, terbuka saat normal
-            Image(systemName: screenState.isActive ? "eye.slash.fill" : "eye.fill")
+            // Icon mata: tertutup/dicoret saat BlackOut aktif, timer saat countdown aktif, terbuka saat normal
+            Image(systemName: screenState.isActive ? "eye.slash.fill" : (displayManager.isTimerEnabled ? "timer" : "eye.fill"))
                 .symbolRenderingMode(.hierarchical)
         }
         .menuBarExtraStyle(.window)
@@ -99,6 +100,104 @@ struct LunarDisplayWidgetView: View {
             ) { newValue in
                 displayManager.userSetSubzeroDim(Float(newValue))
             }
+
+            // MARK: - Auto BlackOut Timer
+            VStack(spacing: 10) {
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "timer")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(displayManager.isTimerEnabled ? Color(red: 0.99, green: 0.79, blue: 0.58) : .white.opacity(0.85))
+                            Text("Timer BlackOut")
+                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                .foregroundColor(.white)
+                        }
+
+                        Text(
+                            displayManager.isTimerEnabled
+                                ? "Aktif dalam \(displayManager.formattedTimerRemaining)"
+                                : "Otomatis aktif setelah \(displayManager.timerMinutes) menit"
+                        )
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundColor(displayManager.isTimerEnabled ? Color(red: 0.99, green: 0.79, blue: 0.58) : .gray)
+                    }
+
+                    Spacer()
+
+                    Toggle("", isOn: Binding(
+                        get: { displayManager.isTimerEnabled },
+                        set: { displayManager.setTimerEnabled($0) }
+                    ))
+                    .toggleStyle(SwitchToggleStyle(tint: Color(red: 0.99, green: 0.79, blue: 0.58)))
+                    .labelsHidden()
+                    .disabled(displayManager.isBlackoutActive)
+                }
+
+                HStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        Button(action: {
+                            displayManager.setTimerMinutes(displayManager.timerMinutes - 1)
+                        }) {
+                            Image(systemName: "minus")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .frame(width: 20, height: 20)
+                                .background(Color.white.opacity(0.1))
+                                .cornerRadius(5)
+                                .foregroundColor(.white.opacity(0.9))
+                        }
+                        .buttonStyle(.plain)
+
+                        Text("\(displayManager.timerMinutes) mnt")
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .foregroundColor(.white)
+                            .frame(minWidth: 38)
+
+                        Button(action: {
+                            displayManager.setTimerMinutes(displayManager.timerMinutes + 1)
+                        }) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .frame(width: 20, height: 20)
+                                .background(Color.white.opacity(0.1))
+                                .cornerRadius(5)
+                                .foregroundColor(.white.opacity(0.9))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Spacer()
+
+                    HStack(spacing: 4) {
+                        ForEach([1, 5, 10, 30], id: \.self) { mins in
+                            let isSelected = displayManager.timerMinutes == mins
+                            Button(action: {
+                                displayManager.setTimerMinutes(mins)
+                            }) {
+                                Text("\(mins)m")
+                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        isSelected
+                                            ? Color(red: 0.99, green: 0.79, blue: 0.58).opacity(0.25)
+                                            : Color.white.opacity(0.08)
+                                    )
+                                    .foregroundColor(
+                                        isSelected
+                                            ? Color(red: 0.99, green: 0.79, blue: 0.58)
+                                            : .white.opacity(0.75)
+                                    )
+                                    .cornerRadius(5)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            .background(Color.white.opacity(0.05))
+            .cornerRadius(12)
 
             // MARK: - Footer
             HStack {
